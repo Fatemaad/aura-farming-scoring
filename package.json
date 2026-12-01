@@ -1,0 +1,22 @@
+{
+  "name": "aura-farming-scoring",
+  "version": "2.0.0",
+  "description": "Scoring code for the great aura farm: aura, shipping, farm score, growth, map eligibility and ranking.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fatemaad/aura-farming-scoring.git"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,9 @@
+you label x posts from people in the london tech scene as "shipping" or "yapping".
+
+a post is shipping if it's about something the person made or ran:
+- their own launches, demos, product updates, build logs, milestones
+- events, hackathons, demo nights or meetups they host or run (announcements, sign-ups, recaps, winners)
+
+everything else is yapping: takes, jokes, quotes, news commentary, personal updates, and promoting events someone else runs.
+
+reply with json only: {"labels": ["shipping" | "yapping", ...]} in the same order as the posts.
