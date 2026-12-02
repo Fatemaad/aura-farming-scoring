@@ -43,7 +43,7 @@ $$
 
 where $\mathcal{P}$ is
 
-- **at the start**: the last 10 original posts in the 60 days before $t_0$;
+- **at the start**: the last 10 original posts before $t_0$ (no 60-day lookback);
 - **during the race**: all counted race posts, subject to the fill rule in 4.4.
 
 $$
@@ -73,12 +73,12 @@ See [FAQ](#what-purpose-does-standardising-the-four-metrics-as-z-scores-serve) a
 ### 4.4 Engagement during the race
 
 - **Median, not mean.** See [FAQ](#is-engagement-better-summarised-by-the-median-per-post-or-the-mean).
-- **48h maturity.** Counted race posts are at least 48 hours old. See [FAQ](#should-a-post-count-before-it-is-48-hours-old).
-- **7-day freeze.** Each counted post's counts are re-read daily until it is 7 days old, then frozen. See [FAQ](#how-long-should-a-posts-interaction-counts-keep-updating).
+- **48h maturity.** Counted race posts are at least 48 hours old; a younger post waits for the next weekly pull. See [FAQ](#should-a-post-count-before-it-is-48-hours-old).
+- **One read.** Each weekly pull reads originals aged 2–9 days exactly once, after a 48-hour wait. Engagement is frozen at that read. See [FAQ](#how-long-should-a-posts-interaction-counts-keep-updating).
 - **Fill-to-3.** With $k < 3$ counted race posts, $E$ is the median of the $k$ race values plus $(3-k)$ copies of the start value $E_0$. So $k=0$ gives $E_0$. See [FAQ](#how-is-engagement-handled-before-a-farmer-has-3-race-posts).
 - **No posts in the start window.** $E_0 = 0$. Such accounts fail the map criteria anyway but can still race.
-- **Deleted posts** drop out at the next daily run.
-- $F, G, \ell$ always use the current day's values.
+- **Deleted posts.** A post that has been read is kept even if it's deleted later.
+- $F, G, \ell$ use the values from that week's user read.
 
 ### 4.5 Combine
 
@@ -114,10 +114,10 @@ $$
 
 where $g = \sum_{\mathcal{G}} n_0^{Q} / \sum_{\mathcal{G}} t_0^{Q}$ is the start group's pooled shipping share over their start windows (below), frozen at the start ($\approx 0.34$ on v21).
 
-**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with the two parts on different windows:
+**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with both parts from the same last 10 original posts before $t_0$ as $E_0$:
 
-- $V_0$: shipping posts in the 30 days before $t_0$, with $d = 30$.
-- $Q_0 = 100\,(n_0^{Q} + 3g)/(t_0^{Q} + 3)$ over the last 10 original posts in the 60 days before $t_0$, the same window as $E_0$. So $t_0^{Q} \le 10$.
+- $V_0$: shipping posts among those 10, with $d$ = their time span floored at 7 days (or $d = 30$ if there are none).
+- $Q_0 = 100\,(n_0^{Q} + 3g)/(t_0^{Q} + 3)$ over those same 10. So $t_0^{Q} \le 10$.
 
 See [FAQ](#faq-shipping).
 
@@ -128,7 +128,7 @@ P = \frac{A + H}{2},\qquad
 \Gamma = 100\cdot\frac{P_\tau - P_0}{\max(P_0, 20)}
 $$
 
-Farmers are ranked by $\Gamma$, descending, computed once a day after the data pull.
+Farmers are ranked by $\Gamma$, descending, computed after each weekly pull.
 
 **Ties** (equal $\Gamma$ to 1 dp): larger $P_\tau - P_0$ wins, then earlier $t_0$.
 
@@ -146,11 +146,11 @@ Separate from ranking. Everyone races. To appear on the quadrant map:
 - $F \ge 250$, and either $\ell \ge 2$ or the median interactions over the last 10 original posts (60-day lookback) ≥ 5
 - ≥ 3 original posts in the last 60 days
 
-Rechecked daily. Location is not used.
+Rechecked weekly. Location is not used.
 
 ## 9. Update cadence
 
-- One batch per day: pull profiles, pull new posts, re-read posts younger than 7 days, label new originals, recompute everything.
+- Weekly pulls on 12, 19 and 26 Dec at 04:00 UTC, plus the final pull on 31 Dec at 21:59 UTC: pull profiles, read originals aged 2–9 days once, label new originals, recompute everything. Daily updates are gone.
 - Race-start snapshot at Sat 5 Dec 2026, 11:00 UTC (11:00 UK). It computes $\mu_k, \sigma_k, \sigma_T, g$, which get published at race start and are then immutable.
 - Final snapshot at 31 Dec 21:59 UTC.
 
@@ -209,13 +209,13 @@ One viral post shouldn't decide a month. The median is robust to a single outlie
 
 ### Should a post count before it is 48 hours old?
 
-Interactions accrue over a post's first day or two. Including a two-hour-old post would bias $E$ down for active posters, which punishes exactly the behaviour we want.
+Interactions accrue over a post's first day or two. Including a two-hour-old post would bias $E$ down for active posters, which punishes exactly the behaviour we want. A post younger than 48 hours waits for the next weekly pull.
 
 <a id="how-long-should-a-posts-interaction-counts-keep-updating"></a>
 
 ### How long should a post's interaction counts keep updating?
 
-Almost all engagement arrives in the first week, and this bounds API cost, since only roughly a week of posts is ever re-read.
+Each post is read once, after a 48-hour wait, on a weekly pull (originals aged 2–9 days). Engagement is frozen at that read. Almost all engagement arrives in the first few days, and this bounds API cost: a post is never re-read.
 
 <a id="how-is-engagement-handled-before-a-farmer-has-3-race-posts"></a>
 
@@ -249,7 +249,7 @@ A rank percentile within a frozen group hard-caps at 100: the top farmer at the 
 
 ### Should velocity and focus share the same start window?
 
-Velocity is a rate, so it needs a fixed time window. Focus is a share, and a share is best estimated on a fixed number of posts. Reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
+They share the same start window: the last 10 original posts before $t_0$, the same window as $E_0$. Velocity is a rate, so $d$ is the time span of those 10, floored at 7 days (or 30 days if there are none). Focus is a share, and a share is best estimated on a fixed number of posts. Reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
 
 <a id="should-velocity-count-every-post-since-the-start-or-only-the-last-10"></a>
 
