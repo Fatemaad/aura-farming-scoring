@@ -15,12 +15,12 @@ Ranking is on **relative growth** of the average of the two, so a small account 
 
 ## 2. Definitions
 
-- **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. quote posts count. only the first tweet of each thread counts: a self-reply inside your own thread (`in_reply_to_user_id` equals the author and it shares the same `conversation_id`) is excluded. thread replies don't count, so a launch thread counts as one post. we keep paging back until we have 10 originals.
+- **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. quote posts count. only the first tweet of each thread counts. a launch thread is one post, not ten. a self-reply inside your own thread (`in_reply_to_user_id` equals the author and it shares the same `conversation_id`) is excluded. we keep paging back until we have 10 originals.
 - **Shipping post**: an original post about something the farmer made or runs (launch, demo, update, build log, milestone, an event they host; announcing your own event counts). Each original post is labelled once by an LLM with a fixed prompt (published in `prompts/shipping.txt`, version `v22-note-event-1`); labels are never recomputed unless the prompt version changes. Labelling uses the full post text (`note_tweet` when X truncates `text`).
 - **Interactions** of a post: `like_count + reply_count + retweet_count + quote_count` from the post's `public_metrics`. Impressions and bookmarks are excluded.
 - **Start time** $t_0^{(i)}$ for each farmer: the race start, or their join time if later. Joining is open until the end.
 - **Counted race post**: an original post created after $t_0^{(i)}$ that is at least 48 hours old at scoring time.
-- **Start group** $\mathcal{G}$: a fixed set frozen at race start. It includes everyone who has already signed up by then and meets the map criteria, plus a reference set used only to set the scale. The host account is not in $\mathcal{G}$. Late joiners are scored on this frozen scale and never move it. All normalising constants ($\mu_k, \sigma_k, \sigma_T, g$) are computed once on $\mathcal{G}$ and frozen.
+- **Start group** $\mathcal{G}$: a fixed set frozen at race start. It includes everyone who has already signed up by then and meets the map criteria, plus a reference set used only to set the scale. The host account (@fatemallk) is in the start group. Late joiners are scored on this frozen scale and never move it. All normalising constants ($\mu_k, \sigma_k, \sigma_T, g$) are computed once on $\mathcal{G}$ and frozen.
 
 ## 3. Data sources (X API v2)
 
@@ -178,7 +178,7 @@ before the race starts, the launch page shows a smaller map. Some people in the 
 
 ## 12. Disagree?
 
-Open an issue with the section number and what you'd change, ideally with a counterexample (a case where the current rule ranks two farmers in an order you think is wrong). PRs with tests are very welcome. Disputes about your own score before the race starts: DM [@fatemallk](https://x.com/messages/compose?recipient_id=1336279196214157312).
+If you think a rule is wrong, open an issue with the section number and what you'd change, ideally with a counterexample. Ideas that make the scoring better are just as welcome as complaints. PRs with tests are very welcome. Disputes about your own score before the race starts: DM [@fatemallk](https://x.com/messages/compose?recipient_id=1336279196214157312).
 
 ## FAQ
 
