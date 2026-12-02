@@ -18,7 +18,7 @@ Ranking is on **relative growth** of the average of the two, so a small account 
 - **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. Quote posts count. Self-replies (thread continuations) count.
 - **Shipping post**: an original post about something the farmer made or runs (launch, demo, update, build log, milestone, an event they host; announcing your own event counts). Each original post is labelled once by an LLM with a fixed prompt (published in `prompts/shipping.txt`, version `v22-note-event-1`); labels are never recomputed unless the prompt version changes. Labelling uses the full post text (`note_tweet` when X truncates `text`).
 - **Interactions** of a post: `like_count + reply_count + retweet_count + quote_count` from the post's `public_metrics`. Impressions and bookmarks are excluded.
-- **Start time** $t_0^{(i)}$ of farmer $i$: the race start, or their join time if later. Joining is open until the end.
+- **Start time** $t_0^{(i)}$ for each farmer: the race start, or their join time if later. Joining is open until the end.
 - **Counted race post**: an original post created after $t_0^{(i)}$ that is at least 48 hours old at scoring time.
 - **Start group** $\mathcal{G}$: a fixed set frozen at race start. It includes everyone who has already signed up by then and meets the map criteria, plus a reference set used only to set the scale. The host account is not in $\mathcal{G}$. Late joiners are scored on this frozen scale and never move it. All normalising constants ($\mu_k, \sigma_k, \sigma_T, g$) are computed once on $\mathcal{G}$ and frozen.
 
@@ -35,7 +35,7 @@ Reposts are dropped via `referenced_tweets.type = retweeted`; replies to others 
 
 ### 4.1 Raw metrics
 
-For farmer $i$ at scoring time $\tau$:
+For each farmer at scoring time $\tau$:
 
 $$
 E = \mathrm{median}\{\,\text{interactions}(p) : p \in \mathcal{P}\,\}
@@ -43,7 +43,7 @@ $$
 
 where $\mathcal{P}$ is
 
-- **at the start**: the last 10 original posts ending 48 hours before $t_0$ (`created_at < t_0 - 48\mathrm{h}`). There is no 60-day cap on this window; the 60-day lookback is only for the map activity check;
+- **at the start**: the last 10 original posts ending 48 hours before $t_0$ (`created_at < t_0 - 48\mathrm{h}`);
 - **during the race**: all counted race posts, subject to the fill rule in 4.4.
 
 $$
@@ -100,7 +100,7 @@ See [FAQ](#what-does-dividing-the-combined-aura-score-by-its-start-group-spread-
 
 ## 5. Shipping
 
-Shipping has two parts: **shipping velocity** $V$ (60%) and **shipping focus** $Q$ (40%). For farmer $i$ since $t_0$: $n$ = shipping posts, $t$ = original posts, $d$ = days elapsed.
+Shipping has two parts: **shipping velocity** $V$ (60%) and **shipping focus** $Q$ (40%). For each farmer since $t_0$: $n$ = shipping posts, $t$ = original posts, $d$ = days elapsed.
 
 $$
 r = \frac{30\,n}{\max(d, 7)},\qquad
@@ -140,24 +140,22 @@ They get their own $t_0$, $E_0$, $H_0$, $P_0$, but are scored on the frozen $\mu
 
 ## 8. The map
 
-Separate from ranking. Everyone races. To appear on the map after the race starts:
+this is separate from ranking. everyone races. to appear on the map after the race starts:
 
 - account age ≥ 6 months and ≥ 100 total posts
 - $F \ge 250$, and either $\ell \ge 2$ or the median interactions over the last 10 original posts (60-day lookback) ≥ 5
 - ≥ 3 original posts in the last 60 days
 
-Rechecked weekly. Location is not used.
+the axes: $x$ is the shipping score $H$ plotted directly (the raw score, not a percentile). $y$ is the frozen aura score $A = 100\cdot\Phi(T/\sigma_T)$, also plotted directly. The vertical centre line sits at the median of $H$ in the start group (the 50th percentile of $H$), and the horizontal centre line sits at the median of $A$. The crosshairs are the median, not the average, so a few very large or very small scores cannot pull them off-centre.
 
-Axes: $x$ is the shipping score $H$ plotted directly (the raw score, not a percentile). $y$ is the frozen aura score $A = 100\cdot\Phi(T/\sigma_T)$, also plotted directly. The vertical centre line sits at the median of $H$ in the start group (the 50th percentile of $H$), and the horizontal centre line sits at the median of $A$. The crosshairs are the median, not the average, so a few very large or very small scores cannot pull them off-centre.
-
-Before the race starts, the launch page shows a smaller map. Some people in the start group stay off that launch map unless they sign up; they still count in the scale and in the centre-line medians. Once the race starts, the map shows everyone who meets the criteria above. The progress card shows a mini map with 12 reference farmers as unnamed dots.
+before the race starts, the launch page shows a smaller map. Some people in the start group stay off that launch map unless they sign up; they still count in the scale and in the centre-line medians. Once the race starts, the map shows everyone who meets the criteria above. The progress card shows a mini map with 12 reference farmers as unnamed dots.
 
 ## 9. Update cadence
 
-- The start-group scale is frozen at race start.
-- Weekly pulls, plus a final pull at race end: pull profiles, read originals aged 2–9 days once, label new originals, recompute everything. Daily updates are gone.
-- The start baseline is the last 10 original posts ending 48 hours before race start. Posts newer than that are not part of the start window.
-- Final snapshot at race end.
+- the start-group scale is frozen at race start.
+- weekly pulls, plus a final pull at race end: pull profiles, read originals aged 2-9 days once, label new originals, and recompute everything.
+- the start baseline is the last 10 original posts ending 48 hours before race start. posts newer than that are not part of the start window.
+- the final snapshot is at race end.
 
 ## 10. Known limitations and tradeoffs
 
@@ -200,9 +198,9 @@ The four metrics have different units and spreads. Standardising puts them on a 
 
 <a id="does-it-matter-whether-the-normalising-constants-are-frozen-at-the-start-or-recomputed-daily"></a>
 
-### Does it matter whether the normalising constants are frozen at the start or recomputed daily?
+### Why are the normalising constants frozen at the start?
 
-If $\mu_k,\sigma_k$ were recomputed daily, scores would be zero-sum: when everyone improves, nobody's score moves, and every new joiner shifts everyone else. Freezing at the start means your score changes only when your own numbers change, and late joiners are measured on exactly the same ruler as everyone else.
+they're frozen at the start, so your score changes only when your own numbers change, and late joiners are measured on the same ruler as everyone else. if the constants moved with the group, scores would be zero-sum: when everyone improves, nobody's score moves, and every new joiner would shift everyone else.
 
 <a id="is-engagement-better-summarised-by-the-median-per-post-or-the-mean"></a>
 

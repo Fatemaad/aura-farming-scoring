@@ -154,7 +154,7 @@ export const RACE_RULES = {
   matureHours: 48, // start window ends at t0 − 48h; counted race posts are at least 48h old
   pullMinAgeHours: 48, // weekly pull: originals aged 2-9 days are read once; newer posts wait for the next pull
   pullMaxAgeDays: 9,
-  freezeDays: 7, // kept for history rows already frozen; weekly pulls no longer re-read a post
+  freezeDays: 7, // a weekly pull reads a post once
   fillTo: 3, // fewer than 3 counted race posts: E0 fills the gaps
   growthFloor: 20, // growth denominator max(P0, 20)
 } as const;
@@ -295,7 +295,7 @@ export function frozenScore(p: PersonInput & ShippingInput, asOf: string, scale:
 }
 
 /**
- * legacy (pre-race chart): percentile of v against a sorted baseline distribution.
+ * percentile of v against a sorted baseline distribution.
  * kept for the v21 chart helpers and tests only; race scores use auraScore/shippingScore above.
  */
 export function frozenPercentile(v: number, dist: number[]): number {

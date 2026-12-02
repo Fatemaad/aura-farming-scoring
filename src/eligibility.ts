@@ -1,5 +1,5 @@
 /**
- * Map eligibility (README §8). All checks use aggregate public metrics only. Location is not used.
+ * Map eligibility (README §8). All checks use aggregate public metrics only.
  * Median 5+ OR 2+ lists, plus the age, reach and activity bars below.
  * Separate from ranking: everyone in the race stays on the leaderboard.
  */
@@ -20,7 +20,7 @@ export interface EligibilityInput {
   listed: number;
   medianEngagement: number; // last 10 original posts
   originalPosts: number; // original posts in the lookback window (capped at 10 is fine)
-  londonSignal?: boolean; // collected for display only. not a criterion (readme §8: location is not used)
+  londonSignal?: boolean; // collected for display only. not a criterion
 }
 
 export type CheckId = "age" | "reach" | "activity";
@@ -46,7 +46,7 @@ export function checkEligibility(m: EligibilityInput): { result: EligibilityResu
   const checks = (Object.keys(ok) as CheckId[]).map((id) => ({ id, label: CHECK_LABELS[id], ok: ok[id] }));
   const failed = checks.filter((c) => !c.ok).map((c) => c.id);
   let result: EligibilityResult;
-  // "review" is no longer produced by the check (it only came from the london signal); fatema can still approve rejected entries in admin
+  // the check returns pass or fail. rejected entries can still be approved in admin
   if (!ok.age || !ok.reach || !ok.activity) result = "fail";
   else result = "pass";
   return { result, checks, failed };
