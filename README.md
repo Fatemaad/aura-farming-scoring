@@ -2,7 +2,7 @@
 
 You're ranked by how much your farm score grows from your start, as the average of **aura** (your engagement on X, both raw and normalised for your account size) and **shipping** (how much you post about what you build). The site runs exactly this code. If you think a choice below is wrong, please open an issue (see the end).
 
-> Constants marked "v21" come from the 30-person London chart and will be replaced by the real start-group values at race start.
+> Constants marked "v21" come from the 30-person London chart and will be replaced by the real start-group values at race start. The current scoring version is `v2.2-2026-12-02`.
 
 ## 1. What we're trying to measure
 
@@ -16,18 +16,18 @@ Ranking is on **relative growth** of the average of the two, so a small account 
 ## 2. Definitions
 
 - **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. Quote posts count. Self-replies (thread continuations) count.
-- **Shipping post**: an original post about something the farmer made or runs (launch, demo, update, build log, milestone, an event they host). Each original post is labelled once by an LLM with a fixed prompt (published in `prompts/shipping.txt`); labels are never recomputed unless the prompt version changes.
+- **Shipping post**: an original post about something the farmer made or runs (launch, demo, update, build log, milestone, an event they host; announcing your own event counts). Each original post is labelled once by an LLM with a fixed prompt (published in `prompts/shipping.txt`, version `v22-note-event-1`); labels are never recomputed unless the prompt version changes. Labelling uses the full post text (`note_tweet` when X truncates `text`).
 - **Interactions** of a post: `like_count + reply_count + retweet_count + quote_count` from the post's `public_metrics`. Impressions and bookmarks are excluded.
 - **Start time** $t_0^{(i)}$ of farmer $i$: the race start, or their join time if later. Joining is open until the end.
 - **Counted race post**: an original post created after $t_0^{(i)}$ that is at least 48 hours old at scoring time.
-- **Start group** $\mathcal{G}$: all farmers in the race at the race-start snapshot. All normalising constants are computed once on $\mathcal{G}$ and frozen.
+- **Start group** $\mathcal{G}$: a fixed set frozen at race start. It includes everyone who has already signed up by then and meets the map criteria, plus a reference set used only to set the scale. The host account is not in $\mathcal{G}$. Late joiners are scored on this frozen scale and never move it. All normalising constants ($\mu_k, \sigma_k, \sigma_T, g$) are computed once on $\mathcal{G}$ and frozen.
 
 ## 3. Data sources (X API v2)
 
 | Endpoint | Fields used |
 |---|---|
 | `GET /2/users/by` | `public_metrics.followers_count` ($F$), `public_metrics.following_count` ($G$), `public_metrics.listed_count` ($\ell$), `created_at` |
-| `GET /2/users/:id/tweets` | `created_at`, `public_metrics.{like,reply,retweet,quote}_count`, `referenced_tweets`, `in_reply_to_user_id`, `author_id` |
+| `GET /2/users/:id/tweets` | `created_at`, `public_metrics.{like,reply,retweet,quote}_count`, `referenced_tweets`, `in_reply_to_user_id`, `author_id`, `note_tweet` |
 
 Reposts are dropped via `referenced_tweets.type = retweeted`; replies to others via `in_reply_to_user_id ≠ author_id`. We store only per-post IDs, timestamps, interaction counts and labels, never post text, and only to compute these numbers.
 
@@ -43,7 +43,7 @@ $$
 
 where $\mathcal{P}$ is
 
-- **at the start**: the last 10 original posts before $t_0$ (no 60-day lookback);
+- **at the start**: the last 10 original posts ending 48 hours before $t_0$ (`created_at < t_0 - 48\mathrm{h}`). There is no 60-day cap on this window; the 60-day lookback is only for the map activity check;
 - **during the race**: all counted race posts, subject to the fill rule in 4.4.
 
 $$
@@ -114,9 +114,9 @@ $$
 
 where $g = \sum_{\mathcal{G}} n_0^{Q} / \sum_{\mathcal{G}} t_0^{Q}$ is the start group's pooled shipping share over their start windows (below), frozen at the start ($\approx 0.34$ on v21).
 
-**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with both parts from the same last 10 original posts before $t_0$ as $E_0$:
+**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with both parts from the same last 10 original posts ending 48 hours before $t_0$ as $E_0$:
 
-- $V_0$: shipping posts among those 10, with $d$ = their time span floored at 7 days (or $d = 30$ if there are none).
+- $V_0$: shipping posts among those 10, with $d$ = time from the oldest of those posts to $t_0$, floored at 7 days (or $d = 30$ if there are none).
 - $Q_0 = 100\,(n_0^{Q} + 3g)/(t_0^{Q} + 3)$ over those same 10. So $t_0^{Q} \le 10$.
 
 See [FAQ](#faq-shipping).
@@ -138,9 +138,9 @@ See [FAQ](#faq-growth-and-ranking).
 
 They get their own $t_0$, $E_0$, $H_0$, $P_0$, but are scored on the frozen $\mu_k, \sigma_k, \sigma_T, g$ of the start group. Their scores are directly comparable and they never move anyone else. $\Gamma$ is size-neutral but **not time-neutral**. See [FAQ](#do-late-joiners-have-a-fair-chance-given-they-have-less-time-to-grow).
 
-## 8. Map eligibility
+## 8. The map
 
-Separate from ranking. Everyone races. To appear on the quadrant map:
+Separate from ranking. Everyone races. To appear on the map after the race starts:
 
 - account age ≥ 6 months and ≥ 100 total posts
 - $F \ge 250$, and either $\ell \ge 2$ or the median interactions over the last 10 original posts (60-day lookback) ≥ 5
@@ -148,11 +148,16 @@ Separate from ranking. Everyone races. To appear on the quadrant map:
 
 Rechecked weekly. Location is not used.
 
+Axes: $x$ is the shipping score $H$ plotted directly (the raw score, not a percentile). $y$ is the frozen aura score $A = 100\cdot\Phi(T/\sigma_T)$, also plotted directly. The vertical centre line sits at the median of $H$ in the start group (the 50th percentile of $H$), and the horizontal centre line sits at the median of $A$. The crosshairs are the median, not the average, so a few very large or very small scores cannot pull them off-centre.
+
+Before the race starts, the launch page shows a smaller map. Some people in the start group stay off that launch map unless they sign up; they still count in the scale and in the centre-line medians. Once the race starts, the map shows everyone who meets the criteria above. The progress card shows a mini map with 12 reference farmers as unnamed dots.
+
 ## 9. Update cadence
 
-- Weekly pulls on 12, 19 and 26 Dec at 04:00 UTC, plus the final pull on 31 Dec at 21:59 UTC: pull profiles, read originals aged 2–9 days once, label new originals, recompute everything. Daily updates are gone.
-- Race-start snapshot at Sat 5 Dec 2026, 11:00 UTC (11:00 UK). It computes $\mu_k, \sigma_k, \sigma_T, g$, which get published at race start and are then immutable.
-- Final snapshot at 31 Dec 21:59 UTC.
+- The start-group scale is frozen at race start.
+- Weekly pulls, plus a final pull at race end: pull profiles, read originals aged 2–9 days once, label new originals, recompute everything. Daily updates are gone.
+- The start baseline is the last 10 original posts ending 48 hours before race start. Posts newer than that are not part of the start window.
+- Final snapshot at race end.
 
 ## 10. Known limitations and tradeoffs
 
@@ -161,7 +166,7 @@ Rechecked weekly. Location is not used.
 - **Follower growth lowers $S$.** Gaining followers without gaining engagement reduces engagement-per-follower. This is intended (reach without reaction isn't aura) but it can feel odd.
 - **Gameable parts.** $R$ can be gamed by mass-unfollowing, and engagement by engagement pods. We flag suspicious jumps for manual review rather than auto-penalising.
 - **LLM labels** will sometimes be wrong. Labels are stored per post, can be disputed, and are only regenerated on a prompt version change.
-- **7-day freeze** undercounts posts with a long tail of interactions.
+- **One read after 48 hours** undercounts posts with a long tail of interactions. A post is never re-read.
 - **% growth** is noisier for low scorers even with the floor, and isn't time-neutral for late joiners.
 - **Weights and constants** (0.4375, 0.3125, 0.6, 3, 7, 20, 60, 48h) are judgement calls, not fitted to anything.
 
@@ -249,7 +254,7 @@ A rank percentile within a frozen group hard-caps at 100: the top farmer at the 
 
 ### Should velocity and focus share the same start window?
 
-They share the same start window: the last 10 original posts before $t_0$, the same window as $E_0$. Velocity is a rate, so $d$ is the time span of those 10, floored at 7 days (or 30 days if there are none). Focus is a share, and a share is best estimated on a fixed number of posts. Reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
+They share the same start window: the last 10 original posts ending 48 hours before $t_0$, the same window as $E_0$. Velocity is a rate, so $d$ is the time from the oldest of those 10 to $t_0$, floored at 7 days (or 30 days if there are none). Focus is a share, and a share is best estimated on a fixed number of posts. Reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
 
 <a id="should-velocity-count-every-post-since-the-start-or-only-the-last-10"></a>
 
@@ -325,4 +330,4 @@ For tiny $P_0$, $\Gamma$ explodes (2 → 6 is +200%). Clamping the denominator a
 
 ### Do late joiners have a fair chance, given they have less time to grow?
 
-$\Gamma$ is size-neutral but **not time-neutral**: someone joining on 28 Dec has three days to grow. That is a deliberate tradeoff for keeping joining open.
+$\Gamma$ is size-neutral but **not time-neutral**: someone joining three days before the end has three days to grow. That is a deliberate tradeoff for keeping joining open.

@@ -5,8 +5,8 @@
  *
  * Two views:
  *  - scoreGroup(): the live "where you stand" percentile within the current group
- *  - race scoring: frozen start-group scale, A = 100·Φ(T/σT), H = 0.6V + 0.4Q, P = (A+H)/2,
- *    growth = 100·(P−P0)/max(P0,20)
+ *  - race scoring: frozen start-group scale, A = 100·Φ(T/σT), H = 0.6V + 0.4Q,
+ *    P = round1((round1(A)+round1(H))/2), growth = 100·(P−P0)/max(P0,20)
  */
 
 export const SHRINK = 3;
@@ -89,8 +89,8 @@ export function percentiles(vals: number[]): number[] {
   });
 }
 
-export function quadrant(aura: number, shipping: number): Quadrant {
-  const top = aura >= 50, right = shipping >= 50;
+export function quadrant(aura: number, shipping: number, cuts: { aura: number; shipping: number } = { aura: 50, shipping: 50 }): Quadrant {
+  const top = aura >= cuts.aura, right = shipping >= cuts.shipping;
   if (top && right) return "lords of london tech";
   if (top) return "all yap";
   if (right) return "silent killer";
@@ -138,7 +138,7 @@ export function scoreGroup(people: PersonInput[], asOf: string): Scored[] {
 
 /** every race constant in one place (readme §10: "0.4375, 0.3125, 0.6, 3, 7, 20, 60, 48h") */
 /** stamped on every score row; bump when a formula changes, then rescore from stored data */
-export const SCORING_VERSION = "v2.0-2026-12-01";
+export const SCORING_VERSION = "v2.2-2026-12-02";
 
 export const RACE_RULES = {
   shipVelocityWeight: 0.6,
@@ -146,11 +146,15 @@ export const RACE_RULES = {
   focusPrior: SHRINK, // 3 posts at the group shipping share g
   velocityMinDays: 7, // max(d, 7)
   velocityCap: 60, // shipping posts per 30 days for full marks (~2 a day)
-  startVelocityDays: 30, // baseline velocity window: 30 days before the start, d = 30
-  startWindowPosts: 10, // E0 and Q0: last 10 original posts ...
-  startLookbackDays: 60, // ... in the 60 days before the start
-  matureHours: 48, // counted race posts are at least 48h old
-  freezeDays: 7, // interactions re-read daily until a post is 7 days old, then frozen
+  startVelocityDays: 30, // fallback d at start when there are no posts in the last 10
+  startWindowPosts: 10, // last 10 original posts ending at t0 − 48h. E0, Q0 and V0 all come from them
+  /** baseline tweet page size (not 100). paginate only if the window is still short of 10 */
+  startFetchMaxResults: 20,
+  startLookbackDays: 60, // map activity check still counts stored originals in the last 60 days
+  matureHours: 48, // start window ends at t0 − 48h; counted race posts are at least 48h old
+  pullMinAgeHours: 48, // weekly pull: originals aged 2-9 days are read once; newer posts wait for the next pull
+  pullMaxAgeDays: 9,
+  freezeDays: 7, // kept for history rows already frozen; weekly pulls no longer re-read a post
   fillTo: 3, // fewer than 3 counted race posts: E0 fills the gaps
   growthFloor: 20, // growth denominator max(P0, 20)
 } as const;
@@ -233,7 +237,7 @@ export interface FrozenScale {
   shippingMedian: number;
 }
 
-/** shipping inputs: focus over (n, t); velocity over (velocityN, velocityDays). at the start velocity uses the 30 days before, d = 30 */
+/** shipping inputs: focus over (n, t); velocity over (velocityN, velocityDays). at the start, d is the span from the oldest start-window post to t0, floored at 7 (or 30 if there are none) */
 export interface ShippingInput { shippingPosts: number; postsConsidered: number; velocityPosts?: number; velocityDays?: number }
 
 export function shippingParts(p: ShippingInput, g: number) {
@@ -323,4 +327,49 @@ export function median(v: number[]): number {
   const n = s.length;
   if (!n) return 0;
   return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+}
+
+const HOUR_MS = 3600_000, DAY_MS = 86400_000;
+
+/** the start window ends here: last 10 originals with created_at < t0 − 48h (X end_time is exclusive). */
+export function startWindowCutoff(t0: Date): Date {
+  return new Date(t0.getTime() - RACE_RULES.matureHours * HOUR_MS);
+}
+
+/** newest-first start window of `limit` originals ending at t0 − 48h. */
+export function pickStartWindow<T extends { createdAt: string }>(posts: T[], t0: Date, limit = RACE_RULES.startWindowPosts): T[] {
+  const cut = startWindowCutoff(t0).getTime();
+  return [...posts]
+    .filter((p) => Date.parse(p.createdAt) < cut)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+    .slice(0, limit);
+}
+
+/** d for V0: time from the oldest of the start-window posts to t0, floored at 7 days (or 30 if there are none). */
+export function startVelocityDays(posts: { createdAt: string }[], t0: Date): number {
+  if (!posts.length) return RACE_RULES.startVelocityDays;
+  const oldest = Math.min(...posts.map((p) => Date.parse(p.createdAt)));
+  return Math.max(RACE_RULES.velocityMinDays, (t0.getTime() - oldest) / DAY_MS);
+}
+
+/** live map centre: median of frozen aura A and shipping H over the start group (including people who may be off the launch map). the map plots raw A and H, not percentiles of them. */
+export function mapCentreFromScores(group: { auraFrozen: number; shippingFrozen: number }[]): { aura: number; shipping: number } {
+  return {
+    aura: median(group.map((g) => g.auraFrozen)),
+    shipping: median(group.map((g) => g.shippingFrozen)),
+  };
+}
+
+/** E0 / Q0 / V0 inputs from an already-fetched start window. */
+export function startWindowStats(posts: { id: string; createdAt: string; engagement: number }[], labels: Map<string, string> | null, t0: Date): {
+  postsConsidered: number; shippingPosts: number; velocityPosts: number; velocityDays: number; medianEngagement: number;
+} {
+  const nShip = labels ? posts.filter((t) => labels.get(t.id) === "shipping").length : 0;
+  return {
+    postsConsidered: posts.length,
+    shippingPosts: nShip,
+    velocityPosts: nShip,
+    velocityDays: startVelocityDays(posts, t0),
+    medianEngagement: median(posts.map((t) => t.engagement)),
+  };
 }

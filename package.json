@@ -1,6 +1,6 @@
 {
   "name": "aura-farming-scoring",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "description": "Scoring code for the great aura farm: aura, shipping, farm score, growth, map eligibility and ranking.",
   "license": "MIT",
   "type": "module",
