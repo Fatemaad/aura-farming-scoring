@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkEligibility, BAR, londonSignal } from "../src/eligibility";
+import { checkEligibility, BAR, londonSignal, eligibilityFromPosts } from "../src/eligibility";
 
 const ok = {
   ageYears: 3,
@@ -57,5 +57,50 @@ describe("map eligibility bars (readme §8)", () => {
     });
     expect(r.result).toBe("fail");
     expect(r.failed).toEqual(["reach"]);
+  });
+});
+
+
+describe("eligibility uses the thread-root original-post rule", () => {
+  const me = "me";
+  const t = (id: string, day: number, extra: Record<string, unknown> = {}) => ({
+    id,
+    createdAt: new Date(Date.UTC(2020, 0, day)).toISOString(),
+    authorId: me,
+    inReplyToUserId: (extra.inReplyToUserId as string | null | undefined) ?? null,
+    conversationId: (extra.conversationId as string | undefined) ?? id,
+    engagement: (extra.engagement as number | undefined) ?? 10,
+  });
+
+  it("does not count thread replies toward the 3 originals or the last-10 median", () => {
+    const posts = [
+      t("a", 2, { engagement: 20 }),
+      t("a1", 2, { conversationId: "a", inReplyToUserId: me, engagement: 100 }),
+      t("a2", 2, { conversationId: "a", inReplyToUserId: me, engagement: 100 }),
+      t("b", 4, { engagement: 4 }),
+    ];
+    const stats = eligibilityFromPosts(posts, me);
+    expect(stats.originalPosts).toBe(2);
+    expect(stats.medianEngagement).toBe(12);
+    expect(checkEligibility({
+      ageYears: 3, totalPosts: 500, followers: 900, listed: 1,
+      medianEngagement: stats.medianEngagement, originalPosts: stats.originalPosts,
+    }).failed).toContain("activity");
+  });
+
+  it("treats a launch thread as one original, and three roots pass activity", () => {
+    const posts = [
+      t("launch", 1, { engagement: 8 }),
+      t("launch-a", 1, { conversationId: "launch", inReplyToUserId: me, engagement: 50 }),
+      t("c", 3, { engagement: 8 }),
+      t("d", 5, { engagement: 8 }),
+    ];
+    const stats = eligibilityFromPosts(posts, me);
+    expect(stats.originalPosts).toBe(3);
+    expect(stats.medianEngagement).toBe(8);
+    expect(checkEligibility({
+      ageYears: 3, totalPosts: 500, followers: 900, listed: 1,
+      medianEngagement: stats.medianEngagement, originalPosts: stats.originalPosts,
+    }).result).toBe("pass");
   });
 });

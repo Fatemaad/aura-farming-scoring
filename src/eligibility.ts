@@ -1,3 +1,5 @@
+import { countedOriginals, median, RACE_RULES, type CountedPost } from "./scoring";
+
 /**
  * Map eligibility (README §8). All checks use aggregate public metrics only.
  * Median 5+ OR 2+ lists, plus the age, reach and activity bars below.
@@ -18,8 +20,8 @@ export interface EligibilityInput {
   totalPosts: number; // tweet_count
   followers: number;
   listed: number;
-  medianEngagement: number; // last 10 original posts
-  originalPosts: number; // original posts in the lookback window (capped at 10 is fine)
+  medianEngagement: number; // last 10 counted originals (first tweet of each thread)
+  originalPosts: number; // counted originals in the lookback window (thread self-replies excluded)
   londonSignal?: boolean; // collected for display only. not a criterion
 }
 
@@ -63,4 +65,14 @@ export function failMessage(failed: CheckId[]): string {
   if (failed.includes("reach")) return "not enough reach yet. try again later, or ask fatema.";
   if (failed.includes("activity")) return "not enough original posts in the last 60 days. post a bit, then try again, or ask fatema.";
   return RESULT_MESSAGES.fail;
+}
+
+/** map activity and reach from a 60-day post list. thread self-replies are excluded; median is over the last 10 counted originals. */
+export function eligibilityFromPosts(posts: CountedPost[], authorId?: string): { originalPosts: number; medianEngagement: number } {
+  const originals = countedOriginals(posts, authorId);
+  const last10 = originals.slice(0, RACE_RULES.startWindowPosts);
+  return {
+    originalPosts: originals.length,
+    medianEngagement: last10.length ? median(last10.map((p) => p.engagement ?? 0)) : 0,
+  };
 }

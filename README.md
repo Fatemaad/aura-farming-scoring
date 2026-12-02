@@ -15,7 +15,7 @@ Ranking is on **relative growth** of the average of the two, so a small account 
 
 ## 2. Definitions
 
-- **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. Quote posts count. Self-replies (thread continuations) count.
+- **Original post**: a post authored by the farmer that is not a repost and not a reply to another user. quote posts count. only the first tweet of each thread counts: a self-reply inside your own thread (`in_reply_to_user_id` equals the author and it shares the same `conversation_id`) is excluded. thread replies don't count, so a launch thread counts as one post. we keep paging back until we have 10 originals.
 - **Shipping post**: an original post about something the farmer made or runs (launch, demo, update, build log, milestone, an event they host; announcing your own event counts). Each original post is labelled once by an LLM with a fixed prompt (published in `prompts/shipping.txt`, version `v22-note-event-1`); labels are never recomputed unless the prompt version changes. Labelling uses the full post text (`note_tweet` when X truncates `text`).
 - **Interactions** of a post: `like_count + reply_count + retweet_count + quote_count` from the post's `public_metrics`. Impressions and bookmarks are excluded.
 - **Start time** $t_0^{(i)}$ for each farmer: the race start, or their join time if later. Joining is open until the end.
@@ -27,9 +27,9 @@ Ranking is on **relative growth** of the average of the two, so a small account 
 | Endpoint | Fields used |
 |---|---|
 | `GET /2/users/by` | `public_metrics.followers_count` ($F$), `public_metrics.following_count` ($G$), `public_metrics.listed_count` ($\ell$), `created_at` |
-| `GET /2/users/:id/tweets` | `created_at`, `public_metrics.{like,reply,retweet,quote}_count`, `referenced_tweets`, `in_reply_to_user_id`, `author_id`, `note_tweet` |
+| `GET /2/users/:id/tweets` | `created_at`, `public_metrics.{like,reply,retweet,quote}_count`, `referenced_tweets`, `in_reply_to_user_id`, `author_id`, `conversation_id`, `note_tweet` |
 
-Reposts are dropped via `referenced_tweets.type = retweeted`; replies to others via `in_reply_to_user_id ≠ author_id`. We store only per-post IDs, timestamps, interaction counts and labels, never post text, and only to compute these numbers.
+reposts are dropped via `referenced_tweets.type = retweeted`. replies to others are dropped via `in_reply_to_user_id ≠ author_id`. a self-reply inside your own thread (`in_reply_to_user_id` equals the author and the same `conversation_id`) is also dropped, so only the first tweet of the thread is kept. we store only per-post IDs, timestamps, interaction counts and labels, never post text, and only to compute these numbers.
 
 ## 4. Aura
 
@@ -43,7 +43,7 @@ $$
 
 where $\mathcal{P}$ is
 
-- **at the start**: the last 10 original posts ending 48 hours before $t_0$ (`created_at < t_0 - 48\mathrm{h}`);
+- **at the start**: the last 10 original posts ending 48 hours before $t_0$ (`created_at < t_0 - 48\mathrm{h}`). only the first tweet of each thread counts, and we keep paging back until we have 10 originals;
 - **during the race**: all counted race posts, subject to the fill rule in 4.4.
 
 $$
@@ -74,7 +74,7 @@ See [FAQ](#what-purpose-does-standardising-the-four-metrics-as-z-scores-serve) a
 
 - **Median, not mean.** See [FAQ](#is-engagement-better-summarised-by-the-median-per-post-or-the-mean).
 - **48h maturity.** Counted race posts are at least 48 hours old; a younger post waits for the next weekly pull. See [FAQ](#should-a-post-count-before-it-is-48-hours-old).
-- **One read.** Each weekly pull reads originals aged 2–9 days exactly once, after a 48-hour wait. Engagement is frozen at that read. See [FAQ](#how-long-should-a-posts-interaction-counts-keep-updating).
+- **One read.** Each weekly pull reads originals aged 2-9 days exactly once, after a 48-hour wait, using the same thread-root rule as the start window. Engagement is frozen at that read. See [FAQ](#how-long-should-a-posts-interaction-counts-keep-updating).
 - **Fill-to-3.** With $k < 3$ counted race posts, $E$ is the median of the $k$ race values plus $(3-k)$ copies of the start value $E_0$. So $k=0$ gives $E_0$. See [FAQ](#how-is-engagement-handled-before-a-farmer-has-3-race-posts).
 - **No posts in the start window.** $E_0 = 0$. Such accounts fail the map criteria anyway but can still race.
 - **Deleted posts.** A post that has been read is kept even if it's deleted later.
@@ -100,7 +100,7 @@ See [FAQ](#what-does-dividing-the-combined-aura-score-by-its-start-group-spread-
 
 ## 5. Shipping
 
-Shipping has two parts: **shipping velocity** $V$ (60%) and **shipping focus** $Q$ (40%). For each farmer since $t_0$: $n$ = shipping posts, $t$ = original posts, $d$ = days elapsed.
+Shipping has two parts: **shipping velocity** $V$ (60%) and **shipping focus** $Q$ (40%). For each farmer since $t_0$: $n$ = shipping posts, $t$ = original posts, $d$ = days elapsed. $n$ and $t$ use the same original-post rule: thread replies don't count, so a launch thread counts as one post.
 
 $$
 r = \frac{30\,n}{\max(d, 7)},\qquad
@@ -114,7 +114,7 @@ $$
 
 where $g = \sum_{\mathcal{G}} n_0^{Q} / \sum_{\mathcal{G}} t_0^{Q}$ is the start group's pooled shipping share over their start windows (below), frozen at the start ($\approx 0.34$ on v21).
 
-**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with both parts from the same last 10 original posts ending 48 hours before $t_0$ as $E_0$:
+**Starting shipping** $H_0 = 0.6\,V_0 + 0.4\,Q_0$, with both parts from the same last 10 original posts ending 48 hours before $t_0$ as $E_0$. only the first tweet of each thread counts in those 10:
 
 - $V_0$: shipping posts among those 10, with $d$ = time from the oldest of those posts to $t_0$, floored at 7 days (or $d = 30$ if there are none).
 - $Q_0 = 100\,(n_0^{Q} + 3g)/(t_0^{Q} + 3)$ over those same 10. So $t_0^{Q} \le 10$.
@@ -146,6 +146,8 @@ this is separate from ranking. everyone races. to appear on the map after the ra
 - $F \ge 250$, and either $\ell \ge 2$ or the median interactions over the last 10 original posts (60-day lookback) ≥ 5
 - ≥ 3 original posts in the last 60 days
 
+these originals use the same thread-root rule: thread replies don't count, so a launch thread counts as one post.
+
 the axes: $x$ is the shipping score $H$ plotted directly (the raw score, not a percentile). $y$ is the frozen aura score $A = 100\cdot\Phi(T/\sigma_T)$, also plotted directly. The vertical centre line sits at the median of $H$ in the start group (the 50th percentile of $H$), and the horizontal centre line sits at the median of $A$. The crosshairs are the median, not the average, so a few very large or very small scores cannot pull them off-centre.
 
 before the race starts, the launch page shows a smaller map. Some people in the start group stay off that launch map unless they sign up; they still count in the scale and in the centre-line medians. Once the race starts, the map shows everyone who meets the criteria above. The progress card shows a mini map with 12 reference farmers as unnamed dots.
@@ -153,8 +155,8 @@ before the race starts, the launch page shows a smaller map. Some people in the 
 ## 9. Update cadence
 
 - the start-group scale is frozen at race start.
-- weekly pulls, plus a final pull at race end: pull profiles, read originals aged 2-9 days once, label new originals, and recompute everything.
-- the start baseline is the last 10 original posts ending 48 hours before race start. posts newer than that are not part of the start window.
+- weekly pulls, plus a final pull at race end: pull profiles, read originals aged 2-9 days once (only the first tweet of each thread), label new originals, and recompute everything.
+- the start baseline is the last 10 original posts ending 48 hours before race start. only the first tweet of each thread counts, and we keep paging back until we have 10 originals. posts newer than that are not part of the start window.
 - the final snapshot is at race end.
 
 ## 10. Known limitations and tradeoffs
@@ -218,7 +220,7 @@ Interactions accrue over a post's first day or two. Including a two-hour-old pos
 
 ### How long should a post's interaction counts keep updating?
 
-Each post is read once, after a 48-hour wait, on a weekly pull (originals aged 2–9 days). Engagement is frozen at that read. Almost all engagement arrives in the first few days, and this bounds API cost: a post is never re-read.
+each post is read once, after a 48-hour wait, on a weekly pull (originals aged 2-9 days, only the first tweet of each thread). engagement is frozen at that read. almost all engagement arrives in the first few days, and this bounds API cost: a post is never re-read.
 
 <a id="how-is-engagement-handled-before-a-farmer-has-3-race-posts"></a>
 
@@ -252,7 +254,7 @@ A rank percentile within a frozen group hard-caps at 100: the top farmer at the 
 
 ### Should velocity and focus share the same start window?
 
-They share the same start window: the last 10 original posts ending 48 hours before $t_0$, the same window as $E_0$. Velocity is a rate, so $d$ is the time from the oldest of those 10 to $t_0$, floored at 7 days (or 30 days if there are none). Focus is a share, and a share is best estimated on a fixed number of posts. Reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
+they share the same start window: the last 10 original posts ending 48 hours before $t_0$, the same window as $E_0$. only the first tweet of each thread counts, so a launch thread is one of those 10. velocity is a rate, so $d$ is the time from the oldest of those 10 to $t_0$, floored at 7 days (or 30 days if there are none). focus is a share, and a share is best estimated on a fixed number of posts. reusing the aura window means one fetch and one set of labels for the start, and very occasional posters still get a defined value.
 
 <a id="should-velocity-count-every-post-since-the-start-or-only-the-last-10"></a>
 

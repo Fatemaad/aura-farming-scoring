@@ -147,8 +147,8 @@ export const RACE_RULES = {
   velocityMinDays: 7, // max(d, 7)
   velocityCap: 60, // shipping posts per 30 days for full marks (~2 a day)
   startVelocityDays: 30, // fallback d at start when there are no posts in the last 10
-  startWindowPosts: 10, // last 10 original posts ending at t0 − 48h. E0, Q0 and V0 all come from them
-  /** baseline tweet page size (not 100). paginate only if the window is still short of 10 */
+  startWindowPosts: 10, // last 10 counted originals (first tweet of each thread) ending at t0 − 48h. E0, Q0 and V0 all come from them
+  /** baseline tweet page size (not 100). paginate until 10 counted originals, skipping thread self-replies */
   startFetchMaxResults: 20,
   startLookbackDays: 60, // map activity check still counts stored originals in the last 60 days
   matureHours: 48, // start window ends at t0 − 48h; counted race posts are at least 48h old
@@ -331,18 +331,65 @@ export function median(v: number[]): number {
 
 const HOUR_MS = 3600_000, DAY_MS = 86400_000;
 
+/** a post as fetched for the start window, weekly pull, shipping, or map eligibility. */
+export interface CountedPost {
+  id?: string;
+  createdAt: string;
+  authorId?: string;
+  inReplyToUserId?: string | null;
+  conversationId?: string | null;
+  referencedTweets?: { type: string; id?: string }[];
+  engagement?: number;
+}
+
+/** a self-reply inside your own thread: in_reply_to_user_id equals the author and it shares the same conversation_id. the thread root (conversation_id === id) still counts. */
+export function isThreadSelfReply(p: CountedPost, authorId?: string): boolean {
+  const author = authorId ?? p.authorId;
+  if (p.inReplyToUserId == null || p.inReplyToUserId === "" || author == null) return false;
+  if (String(p.inReplyToUserId) !== String(author)) return false;
+  if (p.conversationId == null || p.conversationId === "") return false;
+  if (p.id != null && String(p.conversationId) === String(p.id)) return false;
+  return true;
+}
+
+/** counted original: not a repost, not a reply to someone else, and not a self-reply inside your own thread. only the first tweet of each thread counts. */
+export function isCountedOriginal(p: CountedPost, authorId?: string): boolean {
+  if ((p.referencedTweets ?? []).some((r) => r.type === "retweeted")) return false;
+  const author = authorId ?? p.authorId;
+  if (p.inReplyToUserId != null && p.inReplyToUserId !== "" && (author == null || String(p.inReplyToUserId) !== String(author))) return false;
+  if (isThreadSelfReply(p, authorId)) return false;
+  return true;
+}
+
+/** newest-first counted originals. thread self-replies are dropped, so a caller can keep paging back until this list has 10. */
+export function countedOriginals<T extends CountedPost>(posts: T[], authorId?: string): T[] {
+  return [...posts]
+    .filter((p) => isCountedOriginal(p, authorId))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+
 /** the start window ends here: last 10 originals with created_at < t0 − 48h (X end_time is exclusive). */
 export function startWindowCutoff(t0: Date): Date {
   return new Date(t0.getTime() - RACE_RULES.matureHours * HOUR_MS);
 }
 
-/** newest-first start window of `limit` originals ending at t0 − 48h. */
-export function pickStartWindow<T extends { createdAt: string }>(posts: T[], t0: Date, limit = RACE_RULES.startWindowPosts): T[] {
+/** newest-first start window of `limit` counted originals ending at t0 − 48h. thread self-replies are skipped; keep paging the fetch until this returns `limit` posts. */
+export function pickStartWindow<T extends CountedPost>(posts: T[], t0: Date, limit = RACE_RULES.startWindowPosts, authorId?: string): T[] {
   const cut = startWindowCutoff(t0).getTime();
-  return [...posts]
+  return countedOriginals(posts, authorId)
     .filter((p) => Date.parse(p.createdAt) < cut)
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
     .slice(0, limit);
+}
+
+/** weekly pull: counted originals aged 2-9 days, with the same thread-root rule as the start window. */
+export function pickPullPosts<T extends CountedPost>(posts: T[], at: Date, authorId?: string): T[] {
+  const now = at.getTime();
+  const minAge = RACE_RULES.pullMinAgeHours * HOUR_MS;
+  const maxAge = RACE_RULES.pullMaxAgeDays * DAY_MS;
+  return countedOriginals(posts, authorId).filter((p) => {
+    const age = now - Date.parse(p.createdAt);
+    return age >= minAge && age <= maxAge;
+  });
 }
 
 /** d for V0: time from the oldest of the start-window posts to t0, floored at 7 days (or 30 if there are none). */
@@ -361,15 +408,16 @@ export function mapCentreFromScores(group: { auraFrozen: number; shippingFrozen:
 }
 
 /** E0 / Q0 / V0 inputs from an already-fetched start window. */
-export function startWindowStats(posts: { id: string; createdAt: string; engagement: number }[], labels: Map<string, string> | null, t0: Date): {
+export function startWindowStats(posts: CountedPost[], labels: Map<string, string> | null, t0: Date, authorId?: string): {
   postsConsidered: number; shippingPosts: number; velocityPosts: number; velocityDays: number; medianEngagement: number;
 } {
-  const nShip = labels ? posts.filter((t) => labels.get(t.id) === "shipping").length : 0;
+  const originals = countedOriginals(posts, authorId);
+  const nShip = labels ? originals.filter((t) => t.id != null && labels.get(t.id) === "shipping").length : 0;
   return {
-    postsConsidered: posts.length,
+    postsConsidered: originals.length,
     shippingPosts: nShip,
     velocityPosts: nShip,
-    velocityDays: startVelocityDays(posts, t0),
-    medianEngagement: median(posts.map((t) => t.engagement)),
+    velocityDays: startVelocityDays(originals, t0),
+    medianEngagement: median(originals.map((t) => t.engagement ?? 0)),
   };
 }
